@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import PDFExporter from "@/components/PDFExporter"
 import { getFromStorage, saveToStorage, getNextInvoiceNumber } from "@/lib/storage"
 import { formatCurrency, formatDate } from "@/lib/utils"
-import { Plus, Trash2 } from "lucide-react"
+import { Plus, Trash2, ImagePlus } from "lucide-react"
 
 interface LineItem {
   description: string
@@ -22,6 +22,7 @@ interface InvoiceData {
   businessAddress: string
   businessEmail: string
   businessPhone: string
+  businessLogo: string
   clientName: string
   clientAddress: string
   invoiceNumber: string
@@ -37,6 +38,7 @@ const emptyInvoice: InvoiceData = {
   businessAddress: "",
   businessEmail: "",
   businessPhone: "",
+  businessLogo: "",
   clientName: "",
   clientAddress: "",
   invoiceNumber: "",
@@ -49,6 +51,7 @@ const emptyInvoice: InvoiceData = {
 
 export default function InvoicePage() {
   const [invoice, setInvoice] = useState<InvoiceData>(emptyInvoice)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     const saved = getFromStorage<InvoiceData>("currentInvoice")
@@ -60,7 +63,19 @@ export default function InvoicePage() {
         invoiceNumber: `INV-${getNextInvoiceNumber()}`,
       }))
     }
+    setLoaded(true)
   }, [])
+
+  // Auto-save on every change
+  const autoSave = useCallback((data: InvoiceData) => {
+    saveToStorage("currentInvoice", data)
+  }, [])
+
+  useEffect(() => {
+    if (loaded) {
+      autoSave(invoice)
+    }
+  }, [invoice, loaded, autoSave])
 
   function updateField(field: keyof InvoiceData, value: string | number) {
     setInvoice((prev) => ({ ...prev, [field]: value }))
@@ -88,6 +103,25 @@ export default function InvoicePage() {
     }))
   }
 
+  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > 500000) {
+      alert("Logo must be under 500KB")
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = (ev) => {
+      const result = ev.target?.result as string
+      setInvoice((prev) => ({ ...prev, businessLogo: result }))
+    }
+    reader.readAsDataURL(file)
+  }
+
+  function removeLogo() {
+    setInvoice((prev) => ({ ...prev, businessLogo: "" }))
+  }
+
   function saveDraft() {
     saveToStorage("currentInvoice", invoice)
     const invoices = getFromStorage<InvoiceData[]>("invoices", []) ?? []
@@ -107,7 +141,7 @@ export default function InvoicePage() {
       invoiceNumber: `INV-${getNextInvoiceNumber()}`,
     }
     setInvoice(newInvoice)
-    saveToStorage("currentInvoice", null)
+    saveToStorage("currentInvoice", newInvoice)
   }
 
   const subtotal = invoice.items.reduce((sum, item) => sum + item.quantity * item.rate, 0)
@@ -116,7 +150,7 @@ export default function InvoicePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-2xl font-bold">Invoice Generator</h1>
         <div className="flex gap-2">
           <PDFExporter elementId="invoice-preview" filename={invoice.invoiceNumber || "invoice"} />
@@ -135,6 +169,35 @@ export default function InvoicePage() {
               <CardTitle className="text-base">Your Business</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              {/* Logo upload */}
+              <div>
+                <Label>Logo (optional)</Label>
+                <div className="flex items-center gap-3 mt-1">
+                  {invoice.businessLogo ? (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={invoice.businessLogo}
+                        alt="Logo"
+                        className="h-10 w-10 object-contain border rounded"
+                      />
+                      <Button variant="ghost" size="sm" onClick={removeLogo}>
+                        Remove
+                      </Button>
+                    </div>
+                  ) : (
+                    <label className="flex items-center gap-2 cursor-pointer text-sm text-muted-foreground border rounded px-3 py-2 hover:bg-muted">
+                      <ImagePlus className="h-4 w-4" />
+                      Upload Logo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleLogoUpload}
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
               <div>
                 <Label htmlFor="businessName">Business Name</Label>
                 <Input
@@ -330,11 +393,20 @@ export default function InvoicePage() {
               <div id="invoice-preview" className="p-8 bg-white text-black space-y-6 text-sm">
                 {/* Header */}
                 <div className="flex justify-between items-start">
-                  <div>
-                    <h2 className="text-xl font-bold">{invoice.businessName || "Your Business"}</h2>
-                    <p className="text-gray-600">{invoice.businessAddress}</p>
-                    <p className="text-gray-600">{invoice.businessEmail}</p>
-                    <p className="text-gray-600">{invoice.businessPhone}</p>
+                  <div className="flex items-start gap-3">
+                    {invoice.businessLogo && (
+                      <img
+                        src={invoice.businessLogo}
+                        alt="Logo"
+                        className="h-12 w-12 object-contain"
+                      />
+                    )}
+                    <div>
+                      <h2 className="text-xl font-bold">{invoice.businessName || "Your Business"}</h2>
+                      <p className="text-gray-600">{invoice.businessAddress}</p>
+                      <p className="text-gray-600">{invoice.businessEmail}</p>
+                      <p className="text-gray-600">{invoice.businessPhone}</p>
+                    </div>
                   </div>
                   <div className="text-right">
                     <h3 className="text-2xl font-bold">INVOICE</h3>

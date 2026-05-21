@@ -1,16 +1,19 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import PDFExporter from "@/components/PDFExporter"
+import { getFromStorage, saveToStorage } from "@/lib/storage"
 import { formatCurrency, formatDate } from "@/lib/utils"
+import { ImagePlus } from "lucide-react"
 
 interface ReceiptData {
   businessName: string
+  businessLogo: string
   receiptNumber: string
   date: string
   paidBy: string
@@ -21,6 +24,7 @@ interface ReceiptData {
 
 const emptyReceipt: ReceiptData = {
   businessName: "",
+  businessLogo: "",
   receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
   date: new Date().toISOString().split("T")[0],
   paidBy: "",
@@ -31,21 +35,55 @@ const emptyReceipt: ReceiptData = {
 
 export default function ReceiptPage() {
   const [receipt, setReceipt] = useState<ReceiptData>(emptyReceipt)
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    const saved = getFromStorage<ReceiptData>("currentReceipt")
+    if (saved) {
+      setReceipt(saved)
+    }
+    setLoaded(true)
+  }, [])
+
+  const autoSave = useCallback((data: ReceiptData) => {
+    saveToStorage("currentReceipt", data)
+  }, [])
+
+  useEffect(() => {
+    if (loaded) autoSave(receipt)
+  }, [receipt, loaded, autoSave])
 
   function updateField(field: keyof ReceiptData, value: string | number) {
     setReceipt((prev) => ({ ...prev, [field]: value }))
   }
 
+  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > 500000) {
+      alert("Logo must be under 500KB")
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = (ev) => {
+      const result = ev.target?.result as string
+      setReceipt((prev) => ({ ...prev, businessLogo: result }))
+    }
+    reader.readAsDataURL(file)
+  }
+
   function clearForm() {
-    setReceipt({
+    const newReceipt = {
       ...emptyReceipt,
       receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-    })
+    }
+    setReceipt(newReceipt)
+    saveToStorage("currentReceipt", newReceipt)
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-2xl font-bold">Receipt Maker</h1>
         <div className="flex gap-2">
           <PDFExporter elementId="receipt-preview" filename={receipt.receiptNumber || "receipt"} />
@@ -62,6 +100,26 @@ export default function ReceiptPage() {
             <CardTitle className="text-base">Receipt Details</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            {/* Logo */}
+            <div>
+              <Label>Logo (optional)</Label>
+              <div className="flex items-center gap-3 mt-1">
+                {receipt.businessLogo ? (
+                  <div className="flex items-center gap-2">
+                    <img src={receipt.businessLogo} alt="Logo" className="h-10 w-10 object-contain border rounded" />
+                    <Button variant="ghost" size="sm" onClick={() => updateField("businessLogo", "")}>
+                      Remove
+                    </Button>
+                  </div>
+                ) : (
+                  <label className="flex items-center gap-2 cursor-pointer text-sm text-muted-foreground border rounded px-3 py-2 hover:bg-muted">
+                    <ImagePlus className="h-4 w-4" />
+                    Upload Logo
+                    <input type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} />
+                  </label>
+                )}
+              </div>
+            </div>
             <div>
               <Label htmlFor="businessName">Business Name</Label>
               <Input
@@ -147,6 +205,9 @@ export default function ReceiptPage() {
               className="p-8 bg-white text-black font-mono text-sm max-w-sm mx-auto space-y-4"
             >
               <div className="text-center border-b-2 border-dashed border-gray-300 pb-4">
+                {receipt.businessLogo && (
+                  <img src={receipt.businessLogo} alt="Logo" className="h-10 w-10 object-contain mx-auto mb-2" />
+                )}
                 <h2 className="text-lg font-bold uppercase tracking-wider">
                   {receipt.businessName || "Business Name"}
                 </h2>
